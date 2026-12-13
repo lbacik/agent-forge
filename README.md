@@ -243,9 +243,12 @@ work, because the Claim cannot tell the two engines apart.
 
 The skill then inspects the target repository's stack and CI, prepares its Docker
 toolchain, and writes a local profile containing dependency setup and validation
-commands. The profile should mirror the repository's gating CI checks. Instances
-that require services such as MySQL or Redis may also include an entrypoint to
-start them.
+commands. The profile should mirror the repository's gating CI checks. Both
+backends bundle all dependencies needed by those checks in the Worker image,
+including required tools, extensions and services such as MySQL or Redis.
+Each validating Worker starts its services on loopback inside its own
+container, so an orchestrator can start the Worker independently. Validate the
+image against a clean target checkout with its bundled services.
 
 Review the generated `.env` and supply any missing credentials before starting
 the agent. `AGENT_SRC_REF` selects the upstream agent branch, tag, or commit and
