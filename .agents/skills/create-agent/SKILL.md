@@ -603,6 +603,8 @@ operator's choices. The Workflow selection (`references/coding-agent.md`,
 way), `{{SKILL_INCLUDE}}`, the `{{WORKFLOWS}}` build argument and each
 Worker's `{{WORKER_WORKFLOW}}` / `{{WORKER_2_WORKFLOW}}` in `compose.yaml`
 (for a single Worker, delete every `worker-2-begin` … `worker-2-end` range).
+Keep `--config`, `--state-dir` and `--workflow` in each Worker's Compose
+`command` so a stopped-Worker Queue Probe gets all three from Docker.
 Then: the Target Repository, its default branch, and every declared pin
 (`{{MAIN_*}}` for `implement`, `{{TRIAGE_*}}` and `{{ADVISOR_*}}` for
 `triage`): its route line (`{{<PREFIX>_ROUTE}}`: `provider: <provider>` or
@@ -926,9 +928,10 @@ any of them fails), secret-free `config validate --workflow <id>` through
 the built `agent` seat once per declared Workflow (no secrets set, no
 mount: the package is baked in), `startup-check --repo`
 with the instance's token, the token write-scope check of step 6, and the
-optional `validate` run against a target checkout — and report which passed
-and which remain unverified. The rest of this step is simple-coding-agent
-only.
+optional `validate` run against a target checkout. For Workers managed by
+an orchestrator, also follow "Stopped-Worker Queue Probe" in that reference
+and report each Worker's Probe result. Report which checks passed and which
+remain unverified. The rest of this step is simple-coding-agent only.
 
 - Profile: load it with the agent's own loader from the cloned agent source
   (`python3 -c "from simple_coding_agent.config import load_repository_profile; ..."`

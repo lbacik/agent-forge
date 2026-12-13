@@ -638,12 +638,14 @@ pin_block() {
     in_models && show { print }'
 }
 
-# worker_workflow_arg CONFIG SERVICE -- the value after `--workflow` in one
-# service's command in the Compose model.
-worker_workflow_arg() {
-  service_block "$1" "$2" | awk '
+# worker_command_arg SERVICE_BLOCK FLAG -- the value after FLAG in the
+# resolved `command:` list. Probe receives this list as Docker Config.Cmd.
+worker_command_arg() {
+  printf '%s\n' "$1" | awk -v flag="$2" '
+    /^    command:$/ { in_command = 1; next }
+    in_command && !/^      - / { exit }
     found { sub(/^[[:space:]]*-[[:space:]]*/, ""); print; exit }
-    /^[[:space:]]*-[[:space:]]*--workflow$/ { found = 1 }'
+    in_command && $0 == "      - " flag { found = 1 }'
 }
 
 # check_coding_agent_instance DIR LABEL VARIANT -- `docker compose config`
@@ -762,19 +764,24 @@ check_coding_agent_instance() {
     block=$(service_block "$config_output" "$service")
     # The Worker's full v3 `run` invocation: every flag and value upstream
     # renders, and none of the removed legacy options (v3 exits 2 on them).
-    for token in '--config' '/etc/coding-agent/workflow.yml' '--workflow' \
-      '--policy' '/etc/coding-agent/skill-policy.json' \
+    for token in '--policy' '/etc/coding-agent/skill-policy.json' \
       '--bundle-dir' '/opt/coding-agent/skill-bundle' \
       '--skill-home' '/home/agent' \
-      '--state-dir' '/var/lib/coding-agent' \
       '--toolchain-matrix' '/opt/coding-agent/toolchain-matrix.json'; do
       assert_contains "$block" "$token" \
         "$label: $service command misses '$token'"
     done
-    actual_workflow=$(worker_workflow_arg "$config_output" "$service")
-    if [ "$actual_workflow" != "$workflow" ]; then
-      fail "$label: $service runs --workflow '$actual_workflow', want '$workflow'"
-    fi
+    # Checking the entire service can pass even when entrypoint hides
+    # these arguments from the stopped-Worker Queue Probe.
+    for pair in '--config:/etc/coding-agent/workflow.yml' \
+      '--state-dir:/var/lib/coding-agent' "--workflow:$workflow"; do
+      flag=${pair%%:*}
+      expected=${pair#*:}
+      actual=$(worker_command_arg "$block" "$flag")
+      if [ "$actual" != "$expected" ]; then
+        fail "$label: $service command must carry $flag $expected for the stopped-Worker Queue Probe (found '$actual')"
+      fi
+    done
     assert_not_contains "$block" 'profiles:' \
       "$label: $service must not take a profile (a bare 'docker compose up' starts it)"
     assert_contains "$block" '/var/lib/coding-agent/operator:uid=1000,gid=1000,mode=0700' \

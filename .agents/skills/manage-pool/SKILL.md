@@ -283,23 +283,30 @@ apart by their Managed Instance names, `<short-name>` and
    `compose.coding-agent.litellm.yaml` (creating it from the template and
    setting `COMPOSE_FILE` and `GATEWAY_NETWORK` in `.env` when the Instance
    has none yet). Never use `docker compose --scale`: every Worker needs its
-   own state volume and Managed Instance name.
+   own state volume and Managed Instance name. Keep `--config`,
+   `--state-dir` and `--workflow` in the new Worker's `command` so the
+   stopped-Worker Queue Probe receives them.
 4. **Validate.** `docker compose config -q`, then
    `docker compose --profile '*' config --format json | jq '.services | map_values({workflow: ((.command // []) | index("--workflow") as $i | if $i then .[$i + 1] else null end), instance: .labels["io.github.lbacik.agent-operator.instance"], volumes: [.volumes[]?.source], keys: ((.environment // {}) | keys | map(select(endswith("_API_KEY")))), networks: (.networks // {} | keys)})'`
    (it prints key names only, never values; do not print the rendered
    `docker compose config` itself, which carries the secrets):
    each Worker with its own instance name and volume, model keys on the
    Workers only, the gateway network only on Workers with a gateway pin.
+   Check the resolved `command` against
+   [Stopped-Worker Queue Probe](../create-agent/references/coding-agent.md#stopped-worker-queue-probe).
    Then the secret-free static check of the baked package for the new
    Worker's Workflow:
    `docker compose run --rm agent config validate --config /etc/coding-agent/workflow.yml --workflow <id>`.
-5. **Start only the new Worker:** `docker compose up -d --no-build worker-<n>`
-   (the image is the one already built; the other Workers keep running
-   untouched).
+5. **Start only the new Worker** with `docker compose up -d --no-build worker-<n>`.
+   If an orchestrator owns startup, create only the new Worker with
+   `docker compose create --no-build worker-<n>`, verify its Queue Probe
+   while it is stopped and leave startup to the orchestrator.
 
-Done when `pool-status.sh` lists `worker-<n>` running with intake running,
-`agentfleet identity <short-name>-<n>` names the Target Repository, and the
-report states: "Each Worker is a Managed Instance on one Target
+For an orchestrator-managed Worker, report the Probe result and whether the
+orchestrator has started it. Once the Worker runs, `pool-status.sh` should
+show it with intake running and `agentfleet identity <short-name>-<n>`
+should name the Target Repository. State in the report: "Each Worker is a
+Managed Instance on one Target
 Repository. coding-agent does not advertise the `pool` capability, so this
 departs from the operator contract's rule that an adapter refuses a second
 instance for the same repository on the host; coding-agent's Claim Comment

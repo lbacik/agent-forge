@@ -21,7 +21,10 @@ as an engine version or a test that still skips.
 Extend the derived deployment Dockerfile with the toolchain dependencies and
 service binaries. Keep the Worker and `validate` seat on this same image.
 Run the service launcher for Workers whose Workflows validate and for the
-`validate` seat. Reserve the unlabelled `agent` seat for commands such as
+`validate` seat. When the Worker uses a launcher in `entrypoint`, pass
+`--config`, `--state-dir` and `--workflow` with their values through its
+Compose `command` for the [stopped-Worker Queue Probe](coding-agent.md#stopped-worker-queue-probe).
+Reserve the unlabelled `agent` seat for commands such as
 secret-free `config validate` and the GitHub `startup-check`. Preserve the
 runtime user, `init: true`, read-only root filesystem and Worker signal
 handling. Use writable mounts for temporary service data and sockets, let the

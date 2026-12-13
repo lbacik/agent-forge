@@ -189,6 +189,28 @@ context and the local volume has no runs matching what they describe, ask
 which context they mean. Don't probe every context in `docker context ls`:
 each one is an SSH connection, and unreachable hosts hang.
 
+### Orchestrator skips a coding-agent Worker with `queue-unknown`
+
+For a `Created` or stopped Worker, exercise the read-only Queue Probe on
+the same Docker context and inspect the deployed container's arguments:
+
+```bash
+agentfleet queue --context <ctx> --limit 1 <managed-name>
+docker --context <ctx> inspect --format 'state={{.State.Status}} command={{json .Config.Cmd}} entrypoint={{json .Config.Entrypoint}}' <container>
+```
+
+The operator contract §3.4 passes `Config.Cmd` to the Probe and replaces the
+original entrypoint. If `queue list` returns `internal` and `--config` or
+`--workflow` appears only in `entrypoint`, the Probe cannot load the
+Worker's Workflow Configuration. Also check that `--state-dir` is in
+`Config.Cmd` and names the mounted state directory, so the Probe can read
+the correct state. Compare these fields with the rendered Compose model:
+an earlier container can still have old arguments after a file edit.
+
+Check every affected Worker's Probe, and distinguish a successful Queue
+Count of zero from a failed read. For an authorized Compose repair, see
+[Stopped-Worker Queue Probe](../create-agent/references/coding-agent.md#stopped-worker-queue-probe).
+
 ### How the names are derived (in case you need them by hand)
 
 No `compose.yaml` sets `name:`, and no `.env` sets `COMPOSE_PROJECT_NAME`, so

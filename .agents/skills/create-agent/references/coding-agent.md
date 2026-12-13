@@ -185,6 +185,13 @@ target performs:
    The legacy `--skills-home` / `--skill-bundle-dir` options are gone: v3
    exits 2 on them.
 
+   Keep `--config`, `--state-dir` and `--workflow` with their values in
+   every Worker's Compose `command`, including when `entrypoint` runs a
+   bundled-service launcher. The operator contract §3.4 Queue Probe
+   replaces the entrypoint and passes Docker's `Config.Cmd` to `agentctl`.
+   A Worker can start normally while its Probe fails if those flags were
+   moved into `entrypoint`.
+
 Because the package is baked into the image, **any edit under `workflow/`
 needs `docker compose build` before the container is recreated** — the same
 rule as a profile change for simple-coding-agent. `CODING_AGENT_REF` keeps
@@ -887,7 +894,8 @@ example: "profile declares `python 3.12`, image matrix at `<ref>` carries
 Run in the instance directory, in this order, and report which passed and
 which remain unverified:
 
-1. `docker compose config -q` (with no secret set).
+1. `docker compose config -q` (with no secret set). Check the resolved
+   `command` for each Worker as described in "Stopped-Worker Queue Probe".
 2. `docker compose build` (with no secret set). The derived-image build
    runs, as the runtime user, `agent config validate` once per declared
    Workflow (the `WORKFLOWS` build argument), then
@@ -972,6 +980,39 @@ DOCKER_CONTEXT=<ctx> agentfleet status <short-name>
 capabilities `next-issue` and `stop-after`; readiness is `instance.state`
 other than `starting`. Until coding-agent ships the contract producer
 (step 4), this part is reported as unverified.
+
+### Stopped-Worker Queue Probe
+
+On a Docker context where an orchestrator owns startup, check each
+Worker's resolved `command` before deployment. This prints only commands
+for the coding-agent Managed Instances, omitting the environment:
+
+```bash
+docker compose config --format json | jq '
+  .services | with_entries(select(.value.labels["io.github.lbacik.agent-operator.backend"] == "coding-agent")) | map_values(.command)'
+```
+
+Check that each command contains `--config /etc/coding-agent/workflow.yml`,
+`--state-dir /var/lib/coding-agent` (matching the state volume mount), and
+`--workflow <id>` with the Workflow declared for that Worker.
+
+After the image is built, use `docker compose create --no-build <services>`
+to create Workers for the orchestrator. To apply a Compose-only argument
+fix to existing Workers, confirm they are stopped, then recreate the
+affected services with `docker compose create --no-build --force-recreate
+<services>`. Use the same Docker context, Compose project and named state
+volumes. Changes to baked files still require a build before recreation.
+
+While each Worker is stopped or `Created`, check its actual `Config.Cmd`
+with `docker inspect --format '{{json .Config.Cmd}}' <container>` and run:
+
+```bash
+agentfleet queue --context <ctx> --limit 1 <managed-name>
+```
+
+Repeat for every affected Worker. A successful read with Queue Count 0
+also passes. If the orchestrator has already started a Worker, report its
+queue read as online. A Probe check requires a stopped container.
 
 ## Upgrading an existing coding-agent Instance
 

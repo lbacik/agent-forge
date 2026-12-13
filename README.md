@@ -375,6 +375,16 @@ working repository, state, and attempt logs under `/data` in the container.
 These persist across container recreation.
 
 After rebuilding an updated image, run `docker compose up -d` again to apply it.
+
+For `coding-agent` Workers managed by an orchestrator, put `--config`,
+`--state-dir` and `--workflow` in the Compose `command`. The stopped-Worker
+Queue Probe reads these flags from Docker's `Config.Cmd`. To apply a
+Compose-only change to a stopped Worker, run
+`docker compose create --no-build --force-recreate worker` and leave startup
+to the orchestrator. Verify the queue read for each affected Worker with
+[`agentfleet queue`](.agents/skills/create-agent/references/coding-agent.md#stopped-worker-queue-probe)
+while it is stopped.
+
 To stop the deployment:
 
 ```bash
