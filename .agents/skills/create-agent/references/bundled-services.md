@@ -1,11 +1,41 @@
 # Bundled services (database, cache, …)
 
-Use this when the target's tests need a live service (CI `services:` block,
-docker-compose test stack). The agent container has no Docker socket, so
-sidecar containers are not an option: the service runs **inside the agent
-image**. Full working example: `../simple-coding-agent-env/agent-jsonhub-api/` (MySQL + Redis).
+Apply this to both engine backends when a test or gating check needs a live
+service. Inspect CI `services:`, the test configuration, the Project Profile
+and any development Compose stack used by tests. Include the required service
+binaries, tools and system libraries in the agent image. Each Worker starts
+and waits for the services in its own container, including when an
+orchestrator starts just that container. Keep Compose services and
+`depends_on` for these test dependencies out of the deployment. Bind the
+daemons to loopback and use separate writable test data per Worker. Use the
+same endpoints for both the agent's shell and the validation contract. Cover
+service-dependent tests that CI runs even if they can silently skip locally.
 
-## Shape
+Validate the complete test path from a one-off container of the final image
+against a clean target checkout. Confirm that the services become ready and
+that the service-dependent tests execute. Report any difference from CI, such
+as an engine version or a test that still skips.
+
+## coding-agent
+
+Extend the derived deployment Dockerfile with the toolchain dependencies and
+service binaries. Keep the Worker and `validate` seat on this same image.
+Run the service launcher for Workers whose Workflows validate and for the
+`validate` seat. When the Worker uses a launcher in `entrypoint`, pass
+`--config`, `--state-dir` and `--workflow` with their values through its
+Compose `command` for the [stopped-Worker Queue Probe](coding-agent.md#stopped-worker-queue-probe).
+Reserve the unlabelled `agent` seat for commands such as
+secret-free `config validate` and the GitHub `startup-check`. Preserve the
+runtime user, `init: true`, read-only root filesystem and Worker signal
+handling. Use writable mounts for temporary service data and sockets, let the
+agent receive shutdown signals, and stop the bundled daemons when the agent
+exits. Choose service versions that match CI and verify them on the target
+architecture.
+
+## simple-coding-agent
+
+Reference instance: `../simple-coding-agent-env/agent-jsonhub-api/` with
+MySQL and Redis.
 
 - Dockerfile installs the service binaries and `gosu`, stays `USER root`, and
   uses `agent-entrypoint.sh` as ENTRYPOINT.

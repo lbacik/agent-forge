@@ -185,6 +185,13 @@ target performs:
    The legacy `--skills-home` / `--skill-bundle-dir` options are gone: v3
    exits 2 on them.
 
+   Keep `--config`, `--state-dir` and `--workflow` with their values in
+   every Worker's Compose `command`, including when `entrypoint` runs a
+   bundled-service launcher. The operator contract §3.4 Queue Probe
+   replaces the entrypoint and passes Docker's `Config.Cmd` to `agentctl`.
+   A Worker can start normally while its Probe fails if those flags were
+   moved into `entrypoint`.
+
 Because the package is baked into the image, **any edit under `workflow/`
 needs `docker compose build` before the container is recreated** — the same
 rule as a profile change for simple-coding-agent. `CODING_AGENT_REF` keeps
@@ -717,7 +724,13 @@ gateway must refuse naming the effort.
 ## Project Profile and target checkout checks
 
 This backend writes no `simple-coding-agent-profile.yml` and renders no
-Dockerfile `STACK` block. A coding-agent Project Profile (the schema-2 format of
+Dockerfile `STACK` block. Read the target's CI and test configuration for
+Workflows that validate, even when the repository owns its profile. Install
+all required validation tools, extensions and test services in the derived
+image as described in [bundled services](bundled-services.md). Start the
+services in the same container as the validating Worker or `validate` seat
+and give each container its own test data. Point readiness probes and the
+application at the loopback services. A coding-agent Project Profile (the schema-2 format of
 coding-agent's `docs/contract/v1-runtime-contract.md` §7) is the Validation
 Contract of a Workflow that validates, and it comes from one of two places:
 
@@ -819,9 +832,11 @@ fill in:
 - `checks`: CI's other gating commands (lint, type check, build) as named
   commands, or the literal `none` when there are none. Advisory jobs stay
   out, as on the simple-coding-agent path.
-- `services`: the services CI starts, as `{name, url_env}`; the deployment
-  must provide them, the Worker only checks reachability. Write `[]` when
-  there are none.
+- `services`: URL-based readiness probes as `{name, url_env}`. The image
+  provides the services and the in-container launcher starts them. Include
+  every required test service in the image, including services whose
+  configuration cannot be represented by a single URL. Write `[]` when no
+  URL-based readiness probes apply.
 
 Comment the file with the CI job each command comes from. Show it to the
 operator before writing.
@@ -879,7 +894,8 @@ example: "profile declares `python 3.12`, image matrix at `<ref>` carries
 Run in the instance directory, in this order, and report which passed and
 which remain unverified:
 
-1. `docker compose config -q` (with no secret set).
+1. `docker compose config -q` (with no secret set). Check the resolved
+   `command` for each Worker as described in "Stopped-Worker Queue Probe".
 2. `docker compose build` (with no secret set). The derived-image build
    runs, as the runtime user, `agent config validate` once per declared
    Workflow (the `WORKFLOWS` build argument), then
@@ -934,10 +950,11 @@ which remain unverified:
    `startup-check` passing does not replace it: it checks the identity and
    push permission, not the issue scope the Queue needs.
 
-The skill may offer coding-agent's `validate` service against a target
-checkout, as it offers a build-and-check run today (that is the only real
-proof the checkout's profile is green on a clean tree; if the operator
-declines, say clearly that it was not run):
+For images with bundled test services, use the `validate` seat against a
+clean target checkout to verify that the launcher's loopback endpoints and
+all Validation Contract commands work inside the image. Keep the Worker
+entirely stopped during this one-off check. For other images, offer the
+checkout check and report whether it ran:
 
 ```bash
 TARGET_PROJECT=<checkout> docker compose run --rm validate [--skip-bootstrap] [--targeted <tests>]
@@ -963,6 +980,39 @@ DOCKER_CONTEXT=<ctx> agentfleet status <short-name>
 capabilities `next-issue` and `stop-after`; readiness is `instance.state`
 other than `starting`. Until coding-agent ships the contract producer
 (step 4), this part is reported as unverified.
+
+### Stopped-Worker Queue Probe
+
+On a Docker context where an orchestrator owns startup, check each
+Worker's resolved `command` before deployment. This prints only commands
+for the coding-agent Managed Instances, omitting the environment:
+
+```bash
+docker compose config --format json | jq '
+  .services | with_entries(select(.value.labels["io.github.lbacik.agent-operator.backend"] == "coding-agent")) | map_values(.command)'
+```
+
+Check that each command contains `--config /etc/coding-agent/workflow.yml`,
+`--state-dir /var/lib/coding-agent` (matching the state volume mount), and
+`--workflow <id>` with the Workflow declared for that Worker.
+
+After the image is built, use `docker compose create --no-build <services>`
+to create Workers for the orchestrator. To apply a Compose-only argument
+fix to existing Workers, confirm they are stopped, then recreate the
+affected services with `docker compose create --no-build --force-recreate
+<services>`. Use the same Docker context, Compose project and named state
+volumes. Changes to baked files still require a build before recreation.
+
+While each Worker is stopped or `Created`, check its actual `Config.Cmd`
+with `docker inspect --format '{{json .Config.Cmd}}' <container>` and run:
+
+```bash
+agentfleet queue --context <ctx> --limit 1 <managed-name>
+```
+
+Repeat for every affected Worker. A successful read with Queue Count 0
+also passes. If the orchestrator has already started a Worker, report its
+queue read as online. A Probe check requires a stopped container.
 
 ## Upgrading an existing coding-agent Instance
 

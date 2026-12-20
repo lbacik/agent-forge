@@ -54,8 +54,12 @@
 #
 # Workers and Workflows: every Worker runs exactly one Workflow of
 # workflow.yml, named by `--workflow` in its own stanza, and has its own
-# state volume (`state`, `state_2`, ...). This template renders one Worker
-# per selected Workflow; `manage-pool` adds further Workers (`worker-3`
+# state volume (`state`, `state_2`, ...). Keep `--config`, `--state-dir`
+# and `--workflow` with their values in each Worker's `command`. The
+# stopped-Worker Queue Probe receives Docker's `Config.Cmd` only.
+#
+# This template renders one Worker per selected Workflow. `manage-pool`
+# adds further Workers (`worker-3`
 # with `state_3`, and so on), on any declared Workflow, the same one included:
 # coding-agent's Claim Comment settles a Claim between Workers on one login
 # (lowest comment id wins). This backend never advertises the `pool`

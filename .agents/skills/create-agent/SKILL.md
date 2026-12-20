@@ -48,13 +48,34 @@ backend chosen in step 0:
 | `workflow/skill-policy.json` | coding-agent only: the reference bundle's copied verbatim from the `CODING_AGENT_REF` checkout's `docker/deployment/`; any other bundle's drafted with `agent draft-skill-policy` and completed with operator-approved decisions |
 | `.env.example` | `assets/env.example.template` (simple-coding-agent) or `assets/env.coding-agent.example.template` (coding-agent) |
 | `.env` | same as `.env.example` + real secrets (ignored with all of `agent-instances/`) |
-| `agent-entrypoint.sh` | only for the bundled-services shape (simple-coding-agent only) |
+| `agent-entrypoint.sh` or backend-specific launcher | when a Worker needs to start bundled test services, on either backend |
 | `compose.litellm.yaml` | only for the LiteLLM backend (simple-coding-agent only): `assets/compose.litellm.yaml.template`, every Worker listed |
 | `compose.coding-agent.litellm.yaml` | only for a coding-agent gateway pin (a LiteLLM gateway `url` naming a Docker service): `assets/compose.coding-agent.litellm.yaml.template`, the Workers using such a pin only |
 | `.env.worker-<n>` | only for a Worker with its own Worker identity (its own `GITHUB_TOKEN`; simple-coding-agent only) |
 
 The whole point of the profile is that the agent's `check:` must be red exactly
 when the target repo's CI gate would be red. Everything else follows from that.
+
+## Bundle all test dependencies in the Worker image
+
+This requirement applies to both `simple-coding-agent` and `coding-agent`.
+Inventory what the complete test suite and gating checks need by reading CI,
+the Project Profile if present, and the test configuration. Include system
+packages, runtime extensions, tools and service binaries in the Worker image.
+Use the project's locked bootstrap to install checkout-specific packages.
+Bundle every test service the suite exercises, including a database, cache,
+queue, browser or test double when CI provides one. A test that would skip
+without a service still needs that service if CI exercises it.
+
+Each Worker must be able to start and run the complete validation contract
+inside its own container. Bring up its bundled services on loopback before
+starting the agent, wait for readiness, and use isolated writable test data
+for each Worker. Use the same service addresses in the validation commands
+and the model's shell. Keep test dependencies out of the Compose service
+list and `depends_on`, so an orchestrator can start a Worker by itself.
+Read [bundled services](references/bundled-services.md) for either backend.
+Use a secret-free, one-off seat of the built image to prove the test services
+and applicable gating checks work without companion containers.
 
 ## Pools
 
@@ -498,8 +519,9 @@ Shallow-clone that same ref into the scratchpad and read, at that commit:
   which Operator Capabilities the Worker advertises. If the ref documents no
   such directory, drop that tmpfs entry from the rendered `compose.yaml`.
 
-Then, before writing anything, follow "Project Profile and target checkout
-checks" in `references/coding-agent.md` against the step-2 checkout at its
+Then inventory the target CI and test dependencies for every Workflow that
+validates, even when the Project Profile is repository-owned. Before writing
+anything, follow "Project Profile and target checkout checks" in `references/coding-agent.md` against the step-2 checkout at its
 default branch (the revision that becomes `target.base_branch` in step 5).
 It decides which selected Workflows need a Project Profile (none for a
 `triage`-only Instance), checks the repository's profile and its toolchain
@@ -508,10 +530,9 @@ for them, and, when the profile is missing, asks the operator to commit one
 
 ### 4. Analyze the target stack (simple-coding-agent)
 
-For `coding-agent`, skip this step: there is no stack block, and the target
-checkout checks already ran in step 3b (an Instance-supplied profile for
-option (b) reads the target's CI the same way, see
-`references/coding-agent.md`, "Writing an Instance-supplied profile").
+For `coding-agent`, step 3b already covers this inventory and the Project
+Profile checks. Install the toolchain and any bundled test dependencies in
+the derived image. The simple-coding-agent `STACK` template does not apply.
 
 Read, in roughly this order:
 
@@ -534,8 +555,6 @@ setup commands, check commands, services) and ask about anything unresolved,
 for example:
 
 - a check that is slow or flaky — include it or not?
-- a service tests need — bundle it in the image (bundled-services shape) or
-  skip those tests?
 - several plausible runtime versions.
 - Node: the claude-code CLI itself needs Node ≥ 20, and the image has one
   Node. If the target needs a different Node major, one Node has to satisfy
@@ -565,7 +584,10 @@ checks, and
 plus `compose.coding-agent.litellm.yaml` from
 `assets/compose.coding-agent.litellm.yaml.template` when a Worker uses a
 gateway pin whose `url` names a Docker service (no placeholders; keep the
-entries of exactly those Workers).
+entries of exactly those Workers). Add required test dependencies to the
+derived image. Wire the in-container launcher to the Workers that validate
+and the `validate` seat, and keep the `agent` seat usable for secret-free
+static checks. Follow [bundled services](references/bundled-services.md).
 Leave
 `WORKER_CPUS`, `WORKER_MEM_LIMIT` and `WORKER_PIDS_LIMIT` commented out (the
 `x-agent` defaults). No
@@ -581,6 +603,8 @@ operator's choices. The Workflow selection (`references/coding-agent.md`,
 way), `{{SKILL_INCLUDE}}`, the `{{WORKFLOWS}}` build argument and each
 Worker's `{{WORKER_WORKFLOW}}` / `{{WORKER_2_WORKFLOW}}` in `compose.yaml`
 (for a single Worker, delete every `worker-2-begin` … `worker-2-end` range).
+Keep `--config`, `--state-dir` and `--workflow` in each Worker's Compose
+`command` so a stopped-Worker Queue Probe gets all three from Docker.
 Then: the Target Repository, its default branch, and every declared pin
 (`{{MAIN_*}}` for `implement`, `{{TRIAGE_*}}` and `{{ADVISOR_*}}` for
 `triage`): its route line (`{{<PREFIX>_ROUTE}}`: `provider: <provider>` or
@@ -904,9 +928,10 @@ any of them fails), secret-free `config validate --workflow <id>` through
 the built `agent` seat once per declared Workflow (no secrets set, no
 mount: the package is baked in), `startup-check --repo`
 with the instance's token, the token write-scope check of step 6, and the
-optional `validate` run against a target checkout — and report which passed
-and which remain unverified. The rest of this step is simple-coding-agent
-only.
+optional `validate` run against a target checkout. For Workers managed by
+an orchestrator, also follow "Stopped-Worker Queue Probe" in that reference
+and report each Worker's Probe result. Report which checks passed and which
+remain unverified. The rest of this step is simple-coding-agent only.
 
 - Profile: load it with the agent's own loader from the cloned agent source
   (`python3 -c "from simple_coding_agent.config import load_repository_profile; ..."`

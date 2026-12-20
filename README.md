@@ -243,9 +243,12 @@ work, because the Claim cannot tell the two engines apart.
 
 The skill then inspects the target repository's stack and CI, prepares its Docker
 toolchain, and writes a local profile containing dependency setup and validation
-commands. The profile should mirror the repository's gating CI checks. Instances
-that require services such as MySQL or Redis may also include an entrypoint to
-start them.
+commands. The profile should mirror the repository's gating CI checks. Both
+backends bundle all dependencies needed by those checks in the Worker image,
+including required tools, extensions and services such as MySQL or Redis.
+Each validating Worker starts its services on loopback inside its own
+container, so an orchestrator can start the Worker independently. Validate the
+image against a clean target checkout with its bundled services.
 
 Review the generated `.env` and supply any missing credentials before starting
 the agent. `AGENT_SRC_REF` selects the upstream agent branch, tag, or commit and
@@ -372,6 +375,16 @@ working repository, state, and attempt logs under `/data` in the container.
 These persist across container recreation.
 
 After rebuilding an updated image, run `docker compose up -d` again to apply it.
+
+For `coding-agent` Workers managed by an orchestrator, put `--config`,
+`--state-dir` and `--workflow` in the Compose `command`. The stopped-Worker
+Queue Probe reads these flags from Docker's `Config.Cmd`. To apply a
+Compose-only change to a stopped Worker, run
+`docker compose create --no-build --force-recreate worker` and leave startup
+to the orchestrator. Verify the queue read for each affected Worker with
+[`agentfleet queue`](.agents/skills/create-agent/references/coding-agent.md#stopped-worker-queue-probe)
+while it is stopped.
+
 To stop the deployment:
 
 ```bash
