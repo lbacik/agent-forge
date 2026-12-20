@@ -1,0 +1,27 @@
+# Overlay for the upstream bridge-networked Compose deployment.
+services:
+  orchestrator:
+    build:
+      context: "https://github.com/lbacik/agent-orchestrator.git#${ORCHESTRATOR_REF:?set ORCHESTRATOR_REF}"
+    image: "agent-orchestrator:${ORCHESTRATOR_REF}"
+    labels:
+      io.github.lbacik.agent-forge.orchestrator.ref: "${ORCHESTRATOR_REF}"
+    # The later upstream proxy overlay replaces these when enabled.
+    # Clearing them here also removes proxy discovery after switching back.
+    environment:
+      VIRTUAL_HOST: ""
+      LETSENCRYPT_HOST: ""
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client;
+          conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=5);
+          conn.request("GET", "/");
+          assert conn.getresponse().status == 200
+      interval: 10s
+      timeout: 7s
+      retries: 5
+      start_period: 10s

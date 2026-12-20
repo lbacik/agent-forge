@@ -1,0 +1,30 @@
+# Agent Forge deployment of the pinned upstream Dockerfile.
+name: agent-orchestrator
+services:
+  orchestrator:
+    build:
+      context: "https://github.com/lbacik/agent-orchestrator.git#${ORCHESTRATOR_REF:?set ORCHESTRATOR_REF}"
+    image: "agent-orchestrator:${ORCHESTRATOR_REF}"
+    container_name: agent-orchestrator
+    labels:
+      io.github.lbacik.agent-forge.orchestrator.ref: "${ORCHESTRATOR_REF}"
+    restart: unless-stopped
+    group_add:
+      - "${DOCKER_GID:?set DOCKER_GID}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - orchestrator-data:/data
+    env_file:
+      - .env
+    ports:
+      - "${AGENT_ORCHESTRATOR_HOST:-127.0.0.1}:${AGENT_ORCHESTRATOR_PORT:-18000}:8000"
+    command: ["agent-orchestrator", "--host", "0.0.0.0", "--port", "8000", "--state-dir", "/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5).close()"]
+      interval: 10s
+      timeout: 7s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  orchestrator-data:

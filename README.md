@@ -7,8 +7,10 @@ It follows the same workflow as the sibling
 `../simple-coding-agent-env` project: create an agent with `create-agent`, build
 its Docker image, start it with Docker Compose, change its Workers with
 `manage-pool` (simple-coding-agent only), stop and resume them with
-`operate-agent`, investigate problems with `debug-agent`, and watch them in
-an agent-dashboard deployed per Docker context with `deploy-dashboard`.
+`operate-agent`, investigate problems with `debug-agent`, watch them in
+an agent-dashboard deployed per Docker context with `deploy-dashboard`,
+and coordinate selected Workers with an agent-orchestrator deployed via
+`deploy-orchestrator`.
 
 Each instance targets one repository and has its own toolchain, repository
 profile and configuration. It runs one or more Workers (containers), each
@@ -24,7 +26,8 @@ agent-forge/
 │   ├── manage-pool/           # Add, remove, stop and resume Workers of an instance
 │   ├── operate-agent/         # Operator Commands (stop, resume, next-issue, handoff, recovery, errors-reset, command lookup) and helper
 │   ├── debug-agent/           # Diagnostics instructions and helper scripts
-│   └── deploy-dashboard/      # One agent-dashboard per Docker context: helper and instructions
+│   ├── deploy-dashboard/      # One agent-dashboard per Docker context: helper and instructions
+│   └── deploy-orchestrator/   # One agent-orchestrator per Docker context: helper and template
 ├── .claude -> .agents        # Exposes the same skills to Claude Code
 ├── .gitignore
 ├── CONTEXT.md                # Domain glossary (Instance, Worker, Pool, ...)
@@ -40,14 +43,23 @@ agent-forge/
 │       ├── agent-entrypoint.sh   # Optional, for bundled services
 │       ├── compose.litellm.yaml  # Optional, joins every Worker to a LiteLLM gateway network
 │       └── .env.worker-<n>       # Optional, a Worker's own GITHUB_TOKEN
-└── dashboards/               # Local dashboard deployments; ignored by Git
+├── dashboards/               # Local dashboard deployments; ignored by Git
+│   └── <docker-context>/
+│       ├── docker-compose.yml       # Fetched from agent-dashboard at the pinned ref
+│       ├── docker-compose.lan.yml   # Fetched; used by the lan profile
+│       ├── .env.example             # Fetched
+│       ├── docker-compose.forge.yml # Forge overlay: build from the upstream git context at DASHBOARD_REF
+│       ├── .upstream-ref            # The ref the files were fetched at
+│       └── .env                     # COMPOSE_FILE, DASHBOARD_REF, DOCKER_GID, access profile
+└── orchestrators/            # Local Orchestrator deployments; ignored by Git
     └── <docker-context>/
-        ├── docker-compose.yml       # Fetched from agent-dashboard at the pinned ref
-        ├── docker-compose.lan.yml   # Fetched; used by the lan profile
-        ├── .env.example             # Fetched
-        ├── docker-compose.forge.yml # Forge overlay: build from the upstream git context at DASHBOARD_REF
-        ├── .upstream-ref            # The ref the files were fetched at
-        └── .env                     # COMPOSE_FILE, DASHBOARD_REF, DOCKER_GID, access profile
+        ├── compose.yaml             # Fetched from upstream at ORCHESTRATOR_REF (v0.1.5+)
+        ├── compose.forge.yaml       # Pinned Git build, image tag and healthcheck
+        ├── compose.proxy.yaml       # Fetched optional upstream reverse-proxy overlay
+        ├── .env.example             # Fetched upstream settings example
+        ├── .upstream-ref            # The ref the deployment files came from
+        ├── compose.local.yaml       # Optional local overrides
+        └── .env                     # ORCHESTRATOR_REF, DOCKER_GID, access profile, port, polling settings
 ```
 
 **Create all instances inside `agent-instances/`.** The entire directory is
@@ -490,6 +502,53 @@ and keeps `.env` and the `state` volume, `status` checks health, Docker socket
 access and accounts and lists the unlabelled containers the dashboard will
 not show, and `down` never removes volumes.
 
+### 8. Deploy an Orchestrator
+
+Use the [`deploy-orchestrator`](.agents/skills/deploy-orchestrator/SKILL.md)
+skill to run [agent-orchestrator](https://github.com/lbacik/agent-orchestrator)
+on one Docker context. It discovers running and stopped contract Workers
+on that host and, with RUN on, manages the selected Workers within a
+Running limit.
+
+```bash
+h=.agents/skills/deploy-orchestrator/scripts/orchestrator.sh
+$h --context rpi5 init --ref v0.1.6
+$h --context rpi5 up
+$h --context rpi5 status
+```
+
+The helper defaults to `orbstack`. Each deployment lives in
+`orchestrators/<context>/`. The helper detects the daemon's socket group
+during initialisation. Starting with v0.1.5, it fetches upstream
+`compose.yaml`, optional `compose.proxy.yaml` and `.env.example` at a release tag or full commit SHA.
+A Forge overlay builds the upstream Dockerfile on the selected daemon and
+adds an HTTP healthcheck. In v0.1.6 upstream uses the default bridge network
+and publishes the panel on the Docker host's `127.0.0.1:18000` by default.
+The helper keeps compatibility with the host-networked v0.1.5 and older
+refs that use the legacy Forge template.
+
+The direct access profile supports local access or an SSH tunnel. The
+proxy profile enables the upstream proxy overlay for an existing reverse
+proxy on a shared Docker network:
+
+```bash
+$h --context rpi5 init --ref v0.1.6 --profile proxy \
+  --proxy-network main --virtual-host orchestrator.example.com \
+  --letsencrypt-host orchestrator.example.com
+```
+
+Use the real network and hostname of your proxy. Manage the proxy itself
+through [infrastructure-builder](https://github.com/lbacik/infrastructure-builder).
+The Orchestrator panel requires protected access even with TLS.
+
+`upgrade --ref <tag|sha>` refreshes the upstream files, builds and recreates
+with the new ref while retaining local `.env` settings,
+`compose.local.yaml` overrides and the `orchestrator-data` volume.
+Edit `.env` and use `apply` to change settings such as the host port, access profile or supported polling
+intervals with the existing image. `down` stops the Orchestrator and keeps
+its state. The persisted RUN switch can restore Worker management after a
+restart. Fresh state starts with RUN off.
+
 ## Continuous integration
 
 Every pull request runs the template render check
@@ -668,6 +727,15 @@ Docker):
 
 ```bash
 .agents/skills/deploy-dashboard/tests/dashboard-helpers.sh
+```
+
+The [Orchestrator helper check](.github/workflows/orchestrator-helpers.yml)
+exercises deployment isolation, ref validation, the existing-state guard,
+upgrade, configuration changes, status and shutdown against stubbed Docker,
+git and curl. Run locally without a Docker daemon:
+
+```bash
+sh .agents/skills/deploy-orchestrator/tests/orchestrator-helpers.sh
 ```
 
 ## Relationship to simple-coding-agent-env

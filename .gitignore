@@ -1,6 +1,7 @@
 
 agent-instances/
 dashboards/
+orchestrators/
 
 .claude/settings.local.json
 .agents/settings.local.json
