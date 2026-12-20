@@ -1,0 +1,25 @@
+# Overlay for the upstream host-networked Compose deployment (v0.1.5).
+services:
+  orchestrator:
+    build:
+      context: "https://github.com/lbacik/agent-orchestrator.git#${ORCHESTRATOR_REF:?set ORCHESTRATOR_REF}"
+    image: "agent-orchestrator:${ORCHESTRATOR_REF}"
+    labels:
+      io.github.lbacik.agent-forge.orchestrator.ref: "${ORCHESTRATOR_REF}"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client, os;
+          host = os.environ.get("AGENT_ORCHESTRATOR_HOST") or "127.0.0.1";
+          port = int(os.environ.get("AGENT_ORCHESTRATOR_PORT") or "18000");
+          conn = http.client.HTTPConnection("127.0.0.1" if host == "0.0.0.0" else host,
+          port, timeout=5);
+          conn.request("GET", "/");
+          assert conn.getresponse().status == 200
+      interval: 10s
+      timeout: 7s
+      retries: 5
+      start_period: 10s

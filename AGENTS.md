@@ -83,6 +83,16 @@ deployment lives in `dashboards/<context>/` (git-ignored) and never under
 `agent-instances/`. Its Set-password links are one-time credentials, and its
 `state` volume is deleted only on the user's explicit authorization.
 
+## Orchestrators
+
+To deploy, upgrade, configure, stop or check an agent-orchestrator on a
+Docker context, read and use
+[deploy-orchestrator](.agents/skills/deploy-orchestrator/SKILL.md). An
+Orchestrator deployment lives in `orchestrators/<context>/` (git-ignored).
+Only one Orchestrator manages a host. Its state volume persists RUN,
+Selection, Priority, the Running limit and the Operation log across restarts
+and upgrades. The panel requires a protected access route.
+
 ## Debugging instances
 
 For startup failures, unsuccessful issue attempts, logs, state, or questions
@@ -112,7 +122,9 @@ tool output and reports.
 Edit shared scaffolding and diagnostics in `.agents/skills/`; `.claude` is a
 symlink to `.agents`, so both paths expose the same files. Edit deployment
 configuration inside the selected `agent-instances/agent-<name>/` directory,
-and a dashboard deployment inside `dashboards/<context>/`. Upstream agent fixes belong in the separate `simple-coding-agent` checkout.
+dashboard deployments inside `dashboards/<context>/`, and Orchestrator
+deployments inside `orchestrators/<context>/`. Upstream agent fixes belong
+in the separate `simple-coding-agent` checkout.
 
 Keep [README.md](README.md) aligned with changes to the user workflow or instance
 layout.

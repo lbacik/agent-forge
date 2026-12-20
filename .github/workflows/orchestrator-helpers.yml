@@ -1,0 +1,12 @@
+name: orchestrator-helpers
+
+on:
+  pull_request:
+
+jobs:
+  orchestrator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deploy-orchestrator helper
+        run: sh .agents/skills/deploy-orchestrator/tests/orchestrator-helpers.sh

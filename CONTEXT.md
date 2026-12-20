@@ -56,6 +56,10 @@ _Avoid_: Exhausted budget, conflict handoff (a handoff is an ordinary attempt ou
 The directory `dashboards/<docker-context>/` that runs one agent-dashboard for one Docker context: upstream compose files pinned to one ref, a Forge overlay and an access profile. It shows the Managed Instances on that context and is itself neither an Instance nor a Managed Instance.
 _Avoid_: Dashboard instance, dashboard agent (`agent-instances/agent-dashboard/` is the Instance whose Target Repository is agent-dashboard)
 
+**Orchestrator deployment**:
+The directory `orchestrators/<docker-context>/` that runs one agent-orchestrator on one Docker daemon: a Compose configuration pinned to an upstream ref and a persistent state volume. The Orchestrator discovers contract Workers and manages selected Workers within the operator's Running limit when RUN is on.
+_Avoid_: Orchestrator agent (an Instance targeting the agent-orchestrator repository is a separate deployment)
+
 ### Operator contract
 
 These terms are used as defined in the glossary of operator contract major 1, at the tag pinned in the README's [Operator contract](README.md#operator-contract) section, and are not redefined here: Managed Instance, Fleet, Pool, Backend, Target Repository, Operator Capability, Intake, Operator Command, Acknowledgement, Status Snapshot, Figure, Figure Basis, Attempt, Attempt Archive, Sealed, Offline Read, Halt. Where both glossaries use a word, this file's meaning applies unless the contract's is named, as in "contract Pool".
