@@ -2,6 +2,7 @@
 agent-instances/
 dashboards/
 orchestrators/
+reports/
 
 .claude/settings.local.json
 .agents/settings.local.json

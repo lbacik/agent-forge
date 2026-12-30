@@ -117,6 +117,13 @@ Treat persistent agent data as read-only during diagnosis. State changes and
 volume deletion require explicit user authorization. Keep credentials out of
 tool output and reports.
 
+## Reporting on work
+
+For a report, statistics, a comparison or a quality assessment of what Workers
+did (by context, instance, dates, issues, Workflow or outcome), read and use
+[report-agent](.agents/skills/report-agent/SKILL.md). It is read-only and writes
+to `reports/` (git-ignored). Assess quality only when the user asks for it.
+
 ## Change boundaries
 
 Edit shared scaffolding and diagnostics in `.agents/skills/`; `.claude` is a
