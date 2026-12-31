@@ -66,6 +66,7 @@ Attempts the per-Attempt table is only in `report.md`.
 
 | Section | Answers |
 |---|---|
+| `task-limits` | used / limit for every task and Workflow, against every limit set in `workflow.yml` or in coding-agent's code; always printed first, also with `--sections` |
 | `summary` | how much work, with what outcome, time, cost, tokens |
 | `limits` | share of each limit used, the Attempts closest to one, `max-rounds` of Sub-agents and Advisors with the setting it comes from, limits that changed the course |
 | `tasks` | per issue: all Attempts across Workflows, total time and cost, pull request |
@@ -74,12 +75,20 @@ Attempts the per-Attempt table is only in `report.md`.
 | `course` | first-validation pass rate, time split, delegated work, tools |
 | `notes` | what is missing, and why |
 
-Answer in the conversation with the few figures the user asked about plus what
-stands out, and give the path of `report.md`. Do not paste the whole report
-unless asked. What usually deserves a sentence:
+**Start every report with the `task-limits` table**, before any sentence of
+yours, copied from the script's output with all its columns and the lines below
+it. This holds for a numeric answer, an assessment and a page made from the
+data. Above 20 rows, copy the rows with a bold cell, say how many rows you left
+out, and point to `report.md`.
+
+After the table, give the few figures the user asked about plus what stands
+out, and the path of `report.md`. Do not paste the rest of the report unless
+asked. What usually deserves a sentence:
 
 - **limits that changed the course**, and any limit above about 80%: these are
   the ones to raise, or the tasks to split. Name the Attempt.
+- **conversations that ended just under `max-rounds`** (63 of 64): the next
+  larger task is likely to lose its review.
 - **conversations cut off by `max-rounds`**: a review or advice that was paid for
   and never delivered, invisible in the Attempt's `completed` outcome. Give the
   number and the setting (`models.<pin>.max-rounds`).

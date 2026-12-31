@@ -143,7 +143,7 @@ def cached_archives(contexts):
 
 def _limits_path(context, instance):
     # Bump the version when ledger_extract.py prints different fields.
-    return CACHE / "report-limits" / "v2" / urllib.parse.quote(context, safe="") \
+    return CACHE / "report-limits" / "v3" / urllib.parse.quote(context, safe="") \
         / (urllib.parse.quote(instance, safe="") + ".json")
 
 

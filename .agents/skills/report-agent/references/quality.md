@@ -83,7 +83,8 @@ If you did not run the code, say so. "No defect found on reading" is not
 
 ## 5. Format
 
-Add this after the numeric summary, in the user's language, and save it as
+The answer still opens with the `task-limits` table (see `SKILL.md`). Add this
+after it and the numeric summary, in the user's language, and save it as
 `quality.md` next to `report.md`:
 
 ```markdown

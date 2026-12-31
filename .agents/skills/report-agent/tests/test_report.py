@@ -91,16 +91,19 @@ def talk(conversation, start, end, tokens, tools=()):
 
 def limits_config(workflow, input_type="issue"):
     pin = {"model": "m1", "effort": "high", "context_threshold_tokens": 9000, "max_rounds": 3,
+           "output_cap_tokens": 400,
            "api_key_env": "SECRET_NAME", "gateway_url": "http://secret-host"}
     return {
         "pinned_model": pin,
         "advisor_pins": {"a": dict(pin, model="big", max_rounds=8)} if workflow == "triage" else {},
+        "file": {"worker": {"command_timeout_seconds": 600.0, "api_key_env": "SECRET_NAME"}},
         "workflow": {
+            "max_parallel_subagents": 2, "round_handoff": {"max_automatic_pickups": 6},
             "input": {"type": input_type}, "model": workflow + "-pin",
             "ceiling": {"cost_usd": 10, "effective_tokens": 10000, "tool_calls": 100,
                         "wall_clock_minutes": 60},
             "steps": {
-                workflow: {"agent": {"tools": []}, "limits": {"cost-usd": 4},
+                workflow: {"agent": {"tools": []}, "limits": {"cost-usd": 4}, "max_executions": 2,
                            "context_thresholds": {"soft_tokens": 1000}},
                 "ai-handoff": {"agent": {}, "reserved": True, "limits": {"tool-calls": 20}},
             },
@@ -261,6 +264,46 @@ class ReportTest(unittest.TestCase):
         self.assertIn("| triage | Advisor | `models.a.max-rounds` | 8 (default) | 1 |", text)
         self.assertIn("`workflows.review.outcomes.blocked.relay.max-rounds` | 2 | 4 | 1 | – |",
                       text.replace("1 / 1", "1"))
+
+    def test_every_report_opens_with_each_task_against_each_limit(self):
+        for text in (self.full[0], self.report("--instance", "demo-2", "--sections", "notes")[0]):
+            self.assertEqual([x for x in text.splitlines() if x.startswith("## ")][0],
+                             "## Limits per task")
+        table = [[c.strip() for c in line.strip("|").split("|")] for line in
+                 self.full[0].split("## Limits per task")[1].split("## ")[0].splitlines()
+                 if line.startswith("|")]
+        rows = {(r[0], r[1]): dict(zip(table[0], r)) for r in table[2:]}
+        self.assertEqual(set(rows), {("#7", "triage"), ("#7", "implement"), ("#7", "merge"),
+                                     ("#9", "implement")})
+        row = rows["#7", "implement"]
+        self.assertEqual(row["cost-usd"], "2 / 10")
+        self.assertEqual(row["wall-clock-minutes"], "10 / 60")
+        self.assertEqual(row["context-tokens"], "**1100 / 1000**")
+        self.assertEqual(row["step limits"], "cost-usd 2 / 4")
+        self.assertEqual(row["max-executions"], "**2 / 2**")
+        self.assertEqual(row["max-rounds subagent"], "**3 / 3**")
+        self.assertEqual(row["max-parallel-subagents"], "2 / 2")
+        self.assertEqual(rows["#7", "triage"]["max-rounds advisor"], "1 / 8")
+        # An open Attempt has a limit but no use yet: no data, not zero.
+        self.assertEqual(rows["#9", "implement"]["cost-usd"], "– / 10")
+        self.assertEqual(rows["#9", "implement"]["max-rounds subagent"], "– / 3")
+        self.assertIn("`command-timeout-seconds` 600", self.full[0])
+
+    def test_limits_in_the_code_are_read_without_importing_it(self):
+        package = self.root / "installed" / "coding_agent"
+        (package / "runtime" / "graph").mkdir(parents=True)
+        (package / "__init__.py").write_text("raise SystemExit('imported')")
+        (package / "runtime" / "result_capping.py").write_text(
+            "DEFAULT_RESULT_CAP_LIMIT: int = 4_000\nOTHER = 1\n")
+        (package / "runtime" / "graph" / "subagent.py").write_text(
+            "SUBAGENT_REPORT_MAX_CHARS = 32 * 1024\n")
+        extract = SCRIPT.parent / "lib" / "ledger_extract.py"
+        done = subprocess.run(
+            [sys.executable, str(extract), str(self.root / "demo" / "ledger")],
+            env=dict(os.environ, PYTHONPATH=str(package.parent)),
+            capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(done.stdout)["attempts"][0]["code"],
+                         {"DEFAULT_RESULT_CAP_LIMIT": 4000, "SUBAGENT_REPORT_MAX_CHARS": 32768})
 
     def test_parallel_model_time_counts_once(self):
         self.assertEqual(self.full[1]["implement#7/2"]["time"]["model"], 40)

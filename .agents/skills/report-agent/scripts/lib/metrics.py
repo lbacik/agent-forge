@@ -52,6 +52,17 @@ def union_seconds(intervals):
     return total
 
 
+def most_at_once(intervals):
+    """The largest number of intervals open at one moment."""
+    edges = sorted([(start, 1) for start, _end in intervals]
+                   + [(end, -1) for _start, end in intervals])
+    peak = current = 0
+    for _at, change in edges:
+        current += change
+        peak = max(peak, current)
+    return peak
+
+
 def read_steps(events):
     opened, steps = {}, []
     for event in events:
@@ -80,9 +91,12 @@ def read_transcript(records):
     peaks = collections.Counter()
     tools = collections.Counter()
     delegated = {}
+    spans, answers = {}, collections.Counter()
     for record in records:
         conversation = record.get("conversation", "")
         at = parse_time(record.get("at"))
+        if at and conversation.startswith("subagent:"):
+            spans[conversation] = (spans.get(conversation, (at,))[0], at)
         if record.get("kind") == "request":
             pending[conversation] = at
             continue
@@ -93,6 +107,8 @@ def read_transcript(records):
             intervals.append((start, at))
         message = record.get("message") or {}
         usage = message.get("usage") or {}
+        pin = "advisor" if conversation.startswith("advisor:") else "main"
+        answers[pin] = max(answers[pin], usage.get("output_tokens") or 0)
         if conversation.startswith("step/"):
             step = conversation.split("/")[1]
             peaks[step] = max(peaks[step], usage.get("input_tokens") or 0)
@@ -110,6 +126,8 @@ def read_transcript(records):
         "context_peaks": dict(peaks),
         "tools": dict(tools.most_common()),
         "delegated": delegated,
+        "longest_answers": dict(answers),
+        "parallel_subagents": most_at_once(spans.values()),
         "subagents": sum(c.startswith("subagent:") for c in delegated),
         "advisors": sum(c.startswith("advisor:") for c in delegated),
     }
@@ -292,6 +310,67 @@ def relay_use(limits):
             for m in RELAY_ROUNDS.finditer(text)]
 
 
+def task_limits(limits, record):
+    """Use of every configured limit in this Attempt, by its setting's name:
+    `{setting: {used, limit, at}}`, `at` naming the step or model pin. A limit
+    with several places keeps the one closest to its bound. `used` is None
+    where the archive does not say."""
+    if not limits:
+        return {}
+    table = {}
+
+    def add(setting, used, limit, at=None):
+        if limit is None:
+            return
+        row = {"used": used, "limit": limit, "at": at}
+        if setting not in table or share(row) > share(table[setting]):
+            table[setting] = row
+
+    metered = {(x["scope"], x["dimension"]): x for x in record["limits"]}
+    for dimension in DIMENSIONS:
+        row = metered.get(("attempt", dimension), {})
+        add(dimension.replace("_", "-"), row.get("used"),
+            (limits.get("ceiling") or {}).get(dimension))
+    for (scope, dimension), row in metered.items():
+        if scope.startswith("step:"):
+            add("step " + dimension.replace("_", "-"), row["used"], row["limit"], scope[5:])
+    for row in record["context_use"]:
+        add("context-tokens", row["peak"], row["threshold"], row["step"])
+    entries = collections.Counter(s["step"] for s in record["steps"])
+    for name, step in (limits.get("steps") or {}).items():
+        # A step that may run once says nothing: every step taken is 1 of 1.
+        if (step.get("max_executions") or 0) > 1:
+            add("max-executions", entries[name], step["max_executions"], name)
+    transcript = record["transcript"]
+    talked = bool(transcript["longest_answers"])
+    main = limits.get("model") or {}
+    pins = [("subagent", main)] + [("advisor", p) for p in limits.get("advisor_models") or []]
+    for role, pin in pins:
+        # Which of several Advisor pins answered is not recorded.
+        rounds = [r["rounds"] for r in record["rounds"]
+                  if r["role"] == role and r["pin"] in (pin.get("pin"), None)]
+        add("max-rounds " + role, max(rounds, default=0) if talked else None,
+            pin.get("max_rounds"), pin.get("pin"))
+        longest = transcript["longest_answers"].get("main" if role == "subagent" else role)
+        add("output-cap-tokens", longest, pin.get("output_cap_tokens"), pin.get("pin"))
+    add("max-parallel-subagents", transcript["parallel_subagents"] if talked else None,
+        limits.get("max_parallel_subagents"))
+    series = limits.get("pin") or {}
+    add("max-automatic-pickups", series.get("pickup_used") or 0,
+        series.get("pickup_limit") or limits.get("max_automatic_pickups"))
+    add("max-resumes", series.get("resume_used") or 0,
+        series.get("resume_limit") or limits.get("max_resumes"))
+    for row in record["relay_rounds"]:
+        add("relay max-rounds", row["rounds"], row["limit"],
+            "{}.{}".format(row["workflow"], row["outcome"]))
+    return table
+
+
+def share(row):
+    """Used / limit, for comparing; an unknown use sorts below a known one."""
+    return row["used"] / row["limit"] if row["used"] is not None and row["limit"] else -1.0
+
+
 def limit_events(events, steps, facts, rounds):
     """Every place where a limit changed the course of the Attempt. Reaching
     the last allowed execution is ordinary; only a refused entry counts."""
@@ -368,7 +447,7 @@ def attempt_metrics(root, source, limits=None):
                        "transcript": None, "validation": [], "limits": [],
                        "context_use": [], "limit_events": [], "time": None,
                        "usage_complete": False, "advisor_endings": [], "rounds": [],
-                       "relay_rounds": []})
+                       "relay_rounds": [], "task_limits": {}, "unmeasured_limits": {}})
         return record
 
     events = read_jsonl(root / "events.jsonl")
@@ -409,5 +488,10 @@ def attempt_metrics(root, source, limits=None):
         "context_use": context_use(limits, transcript["context_peaks"], facts),
         "limit_events": limit_events(events, steps, facts, rounds),
         "time": time,
+        "unmeasured_limits": {
+            "config": (limits or {}).get("worker") or {},
+            "code": (limits or {}).get("code") or {},
+        } if limits else {},
     })
+    record["task_limits"] = task_limits(limits, record)
     return record

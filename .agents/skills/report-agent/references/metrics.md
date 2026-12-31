@@ -44,6 +44,28 @@ included. Checked against the runtime's own remaining-budget counter.
 
 ## Limits
 
+The `task-limits` table has a row per task and Workflow and a column per limit,
+named as in `workflow.yml`. Each cell is `used / limit` of the one Attempt that
+came closest, because limits apply to an Attempt and not to a task: cells of one
+row can come from different Attempts, and they do not add up to the task's
+totals. `– / 64` means that the use is unknown, `–` that the limit is not set.
+The columns that need a word:
+
+- **step limits**: Step Allowances (`steps.<step>.limits`), summed over the
+  executions of a step.
+- **max-executions**: the step closest to its bound. Steps that may run only
+  once are left out. At the bound the step has run, but a next entry is refused.
+- **max-parallel-subagents**: most Sub-agent conversations open at one moment.
+  Reaching it is the setting at work, so it is never bold.
+- **output-cap-tokens**: the longest single model response.
+- **max-automatic-pickups**, **max-resumes**: the counter of the series.
+
+Under the table are the limits whose use the archives do not carry: worker
+settings, and constants in coding-agent's code. The constants are read from the
+release installed in the Worker now, so an Attempt from before an upgrade may
+have run under others; every other limit is the one the Attempt recorded. For a
+stopped Worker the constants are missing.
+
 - **attempt**: the Attempt Ceiling, four meters (cost, effective tokens, tool
   calls, wall clock). Wall clock is the whole Attempt.
 - **work-pool**: the ceiling minus what is reserved for the handoff step. This
@@ -109,7 +131,7 @@ included. Checked against the runtime's own remaining-budget counter.
 `reason`, `started_at`, `finished_at`, `duration_seconds`, `yielded`,
 `pull_request`, `github`, `model`, `advisor_models`, `steps[]` (step, n,
 result, seconds), `usage`, `usage_by_step`, `delegated`, `limits[]` (scope,
-dimension, used, limit, ratio), `context_use[]`, `limit_events[]`, `time`,
+dimension, used, limit, ratio), `context_use[]`, `limit_events[]`, `task_limits` (setting → used, limit, at), `unmeasured_limits`, `time`,
 `validation[]`, `advisor_endings`, `transcript` (tools, sub-agent and advisor
 counts), `rounds[]` (role, pin, rounds, limit, ending), `relay_rounds[]`, `pin` (automatic pickups and CI resumes used / allowed), and
 `archive`: the local directory with the raw evidence.

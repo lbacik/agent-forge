@@ -4,12 +4,20 @@ import collections
 import datetime as dt
 import statistics
 
-from .metrics import DIMENSIONS, parse_time
+from .metrics import DIMENSIONS, parse_time, share
 
-SECTIONS = ("summary", "limits", "tasks", "workflows", "workers", "days",
+SECTIONS = ("task-limits", "summary", "limits", "tasks", "workflows", "workers", "days",
             "attempts", "course", "notes")
 
 PL = {
+    "Limits per task": "Limity według zadań",
+    "Used / limit in the Attempt closest to the limit; limits apply to one Attempt. Bold: 80% or more.":
+        "Zużyto / limit w próbie, która była najbliżej limitu; limity dotyczą jednej próby. Pogrubienie: co najmniej 80%.",
+    "Set, but use is not in the archives": "Ustawione, ale archiwa nie podają zużycia",
+    "Constants in the code of the installed release": "Stałe w kodzie zainstalowanego wydania",
+    "No limits known in this scope.": "Brak znanych limitów w tym zakresie.",
+    "context-tokens: largest request of a step against its `soft-tokens`, else `hard-tokens`, else the pin's threshold; step limits: Step Allowances (`steps.*.limits`); max-executions: only steps that may run more than once.":
+        "context-tokens: największe żądanie kroku wobec jego `soft-tokens`, a bez nich `hard-tokens` lub progu pinu; step limits: limity kroków (`steps.*.limits`); max-executions: tylko kroki, które mogą się powtarzać.",
     "Agent work report": "Raport pracy agentów",
     "Scope": "Zakres", "Generated": "Wygenerowano", "attempts": "prób",
     "Summary": "Podsumowanie", "Metric": "Miara", "Value": "Wartość",
@@ -222,6 +230,74 @@ def summary(records, yielded, t):
         (t("Models"), tally(models.elements()) or "–"),
     ]
     return ["## " + t("Summary"), ""] + table([t("Metric"), t("Value")], rows)
+
+
+LIMIT_COLUMNS = (
+    "cost-usd", "effective-tokens", "tool-calls", "wall-clock-minutes",
+    "context-tokens", "step limits", "max-executions", "max-rounds subagent",
+    "max-rounds advisor", "max-parallel-subagents", "output-cap-tokens",
+    "max-automatic-pickups", "max-resumes", "relay max-rounds",
+)
+
+
+def plain(value):
+    """A limit as configured: `600`, `6M`, `0.09`."""
+    if value is None:
+        return "–"
+    if value >= 1e6:
+        return "{:.2f}".format(value / 1e6).rstrip("0").rstrip(".") + "M"
+    if value >= 1e4:
+        return "{:.1f}".format(value / 1e3).rstrip("0").rstrip(".") + "k"
+    return "{:.2f}".format(value).rstrip("0").rstrip(".") if value % 1 else str(int(value))
+
+
+def limit_cell(uses, setting):
+    """`uses`: the `task_limits` of the Attempts behind one row."""
+    if setting == "step limits":
+        # One column for all Step Allowances: few steps set more than cost.
+        names = sorted({name for use in uses for name in use if name.startswith("step ")})
+        return ", ".join("{} {}".format(name[5:], limit_cell(uses, name))
+                         for name in names) or "–"
+    rows = [use[setting] for use in uses if setting in use]
+    if not rows:
+        return "–"
+    row = max(rows, key=share)
+    text = "{} / {}".format(plain(row["used"]), plain(row["limit"]))
+    # Running every allowed Sub-agent at once is the setting at work.
+    return "**{}**".format(text) if share(row) >= 0.8 and setting != "max-parallel-subagents" \
+        else text
+
+
+def limits_per_task(records, t):
+    """The first thing in every report: each task against each limit."""
+    lines = ["## " + t("Limits per task"), ""]
+    known = [r for r in records if r["task_limits"]]
+    if not known:
+        return lines + [t("No limits known in this scope.")]
+    uses = [r["task_limits"] for r in known]
+    columns = [c for c in LIMIT_COLUMNS if limit_cell(uses, c) != "–"]
+    rows = []
+    for (_repo, task), of_task in by(known, lambda r: (r["repository"], r["task"])).items():
+        for workflow, group in by(of_task, lambda r: r["workflow"]).items():
+            rows.append([task, workflow, len(group)] + [
+                limit_cell([r["task_limits"] for r in group], c) for c in columns])
+    lines += [t("Used / limit in the Attempt closest to the limit; limits apply to one Attempt. Bold: 80% or more."), ""]
+    lines += table([t("Task"), t("Workflow"), t("Attempts")] + columns, rows,
+                   range(2, len(columns) + 3))
+    lines += ["", t("context-tokens: largest request of a step against its `soft-tokens`, else `hard-tokens`, else the pin's threshold; step limits: Step Allowances (`steps.*.limits`); max-executions: only steps that may run more than once.")]
+    for kind, label in (("config", "Set, but use is not in the archives"),
+                        ("code", "Constants in the code of the installed release")):
+        values = collections.OrderedDict()
+        for record in known:
+            for name, value in record["unmeasured_limits"].get(kind, {}).items():
+                name = name.replace("_", "-") if kind == "config" else name
+                shown = values.setdefault(name, [])
+                if plain(value) not in shown:
+                    shown.append(plain(value))
+        if values:
+            lines += ["", "{}: {}.".format(t(label), ", ".join(
+                "`{}` {}".format(name, " → ".join(shown)) for name, shown in values.items()))]
+    return lines
 
 
 def limits(records, t):
@@ -446,6 +522,7 @@ def markdown(data, lang="en", sections=None):
         return "{}/{}".format(r["context"], r["instance"])
 
     body = {
+        "task-limits": lambda: limits_per_task(records, t),
         "summary": lambda: summary(records, yielded, t),
         "limits": lambda: limits(records, t),
         "tasks": lambda: tasks(records, t),
@@ -459,5 +536,7 @@ def markdown(data, lang="en", sections=None):
         "course": lambda: course_section(records, t),
         "notes": lambda: notes(data, records, t),
     }
-    blocks = [head] + [body[name]() for name in SECTIONS if not sections or name in sections]
+    # The limits table opens every report, a narrowed one too.
+    blocks = [head] + [body[name]() for name in SECTIONS
+                       if not sections or name in sections or name == "task-limits"]
     return "\n\n".join("\n".join(b) for b in blocks if b) + "\n"

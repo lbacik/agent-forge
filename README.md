@@ -495,8 +495,9 @@ Use report-agent: what did coding-agent-mini-rex do on mini yesterday, and how
 close to its limits did it get?
 ```
 
-The report covers outcomes, time, tokens, cost, the share of each limit used and
-the pull requests delivered. An assessment of the quality of the work is made
+Every report opens with a table of each task against each limit set in
+`workflow.yml` or in coding-agent's code, such as `max-rounds`. It then covers
+outcomes, time, tokens, cost and the pull requests delivered. An assessment of the quality of the work is made
 only on request, against the criteria you give. The script also runs on its own
 and writes `report.md`, `data.json` and `attempts.csv` to `reports/<time>/`:
 
