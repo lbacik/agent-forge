@@ -1,0 +1,21 @@
+# report-agent: test the report script against stubbed agentfleet and Docker.
+#
+# The assertions live in the script this workflow calls.
+name: report-agent
+
+on:
+  pull_request:
+
+jobs:
+  report:
+    name: Test the report-agent script
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run the tests
+        run: .agents/skills/report-agent/tests/test_report.py

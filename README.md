@@ -7,7 +7,8 @@ It follows the same workflow as the sibling
 `../simple-coding-agent-env` project: create an agent with `create-agent`, build
 its Docker image, start it with Docker Compose, change its Workers with
 `manage-pool` (simple-coding-agent only), stop and resume them with
-`operate-agent`, investigate problems with `debug-agent`, watch them in
+`operate-agent`, investigate problems with `debug-agent`, report on their work with
+`report-agent`, watch them in
 an agent-dashboard deployed per Docker context with `deploy-dashboard`,
 and coordinate selected Workers with an agent-orchestrator deployed via
 `deploy-orchestrator`.
@@ -26,6 +27,7 @@ agent-forge/
 │   ├── manage-pool/           # Add, remove, stop and resume Workers of an instance
 │   ├── operate-agent/         # Operator Commands (stop, resume, next-issue, handoff, recovery, errors-reset, command lookup) and helper
 │   ├── debug-agent/           # Diagnostics instructions and helper scripts
+│   ├── report-agent/          # Numeric (and on request qualitative) reports on finished work
 │   ├── deploy-dashboard/      # One agent-dashboard per Docker context: helper and instructions
 │   └── deploy-orchestrator/   # One agent-orchestrator per Docker context: helper and template
 ├── .claude -> .agents        # Exposes the same skills to Claude Code
@@ -51,6 +53,7 @@ agent-forge/
 │       ├── docker-compose.forge.yml # Forge overlay: build from the upstream git context at DASHBOARD_REF
 │       ├── .upstream-ref            # The ref the files were fetched at
 │       └── .env                     # COMPOSE_FILE, DASHBOARD_REF, DOCKER_GID, access profile
+├── reports/                  # Generated work reports; ignored by Git
 └── orchestrators/            # Local Orchestrator deployments; ignored by Git
     └── <docker-context>/
         ├── compose.yaml             # Fetched from upstream at ORCHESTRATOR_REF (v0.1.5+)
@@ -480,7 +483,33 @@ project root:
 They default to the `orbstack` Docker context; pass `--context <name>` for another
 context.
 
-### 7. Deploy a dashboard
+### 7. Report on agents' work
+
+Ask your coding assistant to use the
+[`report-agent`](.agents/skills/report-agent/SKILL.md) skill and name any scope:
+a Docker context, an instance or Worker, dates, issues, pull requests or a
+Workflow.
+
+```text
+Use report-agent: what did coding-agent-mini-rex do on mini yesterday, and how
+close to its limits did it get?
+```
+
+Every report opens with a table of each task against each limit set in
+`workflow.yml` or in coding-agent's code, such as `max-rounds`. It then covers
+outcomes, time, tokens, cost and the pull requests delivered. An assessment of the quality of the work is made
+only on request, against the criteria you give. The script also runs on its own
+and writes `report.md`, `data.json` and `attempts.csv` to `reports/<time>/`:
+
+```bash
+.agents/skills/report-agent/scripts/report.py --context mini --since yesterday
+```
+
+It covers contract Workers; usage and limits are available for `coding-agent`
+only. It needs `agentfleet` (see [Operator contract](#operator-contract)) and
+Python 3.12 or newer.
+
+### 8. Deploy a dashboard
 
 Ask your coding assistant to use the
 [`deploy-dashboard`](.agents/skills/deploy-dashboard/SKILL.md) skill to run
@@ -515,7 +544,7 @@ and keeps `.env` and the `state` volume, `status` checks health, Docker socket
 access and accounts and lists the unlabelled containers the dashboard will
 not show, and `down` never removes volumes.
 
-### 8. Deploy an Orchestrator
+### 9. Deploy an Orchestrator
 
 Use the [`deploy-orchestrator`](.agents/skills/deploy-orchestrator/SKILL.md)
 skill to run [agent-orchestrator](https://github.com/lbacik/agent-orchestrator)
@@ -618,6 +647,14 @@ script plus its golden file under
 `.agents/skills/debug-agent/tests/golden/`, or a new recorded reply under
 `.agents/skills/debug-agent/tests/stub/replies/`, instead of editing the
 workflow.
+
+Every pull request also runs the report-agent tests
+([`report-agent.yml`](.github/workflows/report-agent.yml)) against a stubbed
+`agentfleet` and Docker. Run them locally (needs only Python):
+
+```bash
+.agents/skills/report-agent/tests/test_report.py
+```
 
 ## Operator contract
 
